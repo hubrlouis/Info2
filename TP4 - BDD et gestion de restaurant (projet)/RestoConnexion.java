@@ -149,8 +149,12 @@ idEmp = emp;
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public boolean verifEmp (String id) throws SQLException {
-// A COMPLETER
-return false;
+    ResultSet res = r_select.executeQuery("SELECT * FROM Employes_lohubert WHERE E = '" + id + "'");
+		boolean resultat = false;
+		if(res.next()) {
+			resultat = true;
+		}
+		return resultat;return false;
 }
 
 /**
@@ -160,7 +164,16 @@ return false;
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public String[] requeteResto() throws SQLException {
-// A COMPLETER (en adaptant aussi la partie return)
+    ResultSet res = r_select.executeQuery("SELECT r FROM Restaurants_lohubert");
+		res.last();
+		String[] restos = new String[res.getRow()];
+		res.beforeFirst();
+		int i = 0;
+		while(res.next()) {
+			restos[i] = res.getString("r");
+			i++;
+		}
+		return restos;
 return null;
 }
 
@@ -175,7 +188,20 @@ return null;
 * @throws ParseException si erreur de format
 */
 public String[][] requeteConso() throws SQLException, ParseException {
-// A COMPLETER (en adaptant aussi la partie return)
+    java.sql.Date datesql = dateCourante.toSQLDate();
+		ResultSet res = r_select.executeQuery("SELECT Reservations_lohubert.r, Reservations_lohubert.d, p FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r");
+		res.last();
+		String [][] consos = new String[res.getRow()][3];
+		res.beforeFirst();
+		int i = 0;
+		while(res.next()) {
+			consos[i][0] = res.getString("d");
+			consos[i][1] = res.getString("r");
+			consos[i][2] = res.getString("p");
+			i++;
+		}
+		// A COMPLETER ... (en adaptant aussi la partie return)
+		return consos;
 return null;
 }
 
