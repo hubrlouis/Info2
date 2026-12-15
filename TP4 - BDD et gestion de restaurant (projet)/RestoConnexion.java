@@ -222,9 +222,15 @@ return null;
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public String[] requeteTotal() throws SQLException {
-// A COMPLETER (en adaptant aussi la partie return)
-return null;
-}
+		java.sql.Date datesql = dateCourante.toSQLDate();
+		ResultSet res = r_select.executeQuery("SELECT COUNT(*), COUNT(DISTINCT Reservations_lohubert.r), SUM(p) FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r");
+		String [] total = new String[3];
+		res.next();
+		total[0] = res.getString(1);
+		total[1] = res.getString(2);
+		total[2] = res.getString(3);
+		return total;
+	}
 
 /*************************************************************************
 * Requetes de mise a jour
@@ -248,25 +254,33 @@ return null;
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 * @throws ParseException si erreur de format
 */
-public String addResto (String nomresto, String villeresto, int capresto)
-throws SQLException, ParseException {
-//try{
-// A COMPLETER
-// INDICE: ordre des operations:
-// 1. Creation d un PreparedStatement pour ajouter un restaurant
-// 2. Verrouillage de la table ATTENTION: pour eviter de bloquer votre
-// table en cas d'erreur, mettez, dans un premier temps, la ligne
-// de verrouillage en commentaire et ne la de-commentez que
-// lorsque vous êtes certain.e que tout est ok
-// 3. Ajout du restaurant
-// si la contrainte de 10 restaurants maximum par ville est bien respectee.
-// Attention aussi au cas ou la ville n a encore aucun restaurant
-// 4. Fermer le PreparedStatement
-return null;
-//}catch(SQLException se) {
-// return "ERREUR: "+se+", "+nomresto+" n a pas ete ajoute";
-//}
-}
+public String addResto(String nomresto,String villeresto,int capresto)
+			throws SQLException, ParseException {
+		try{
+			r_insert = connexion.prepareStatement("INSERT INTO Restaurants_lohubert VALUES (?,?,?)");
+			r_select.executeUpdate("LOCK TABLE Restaurants_lohubert IN EXCLUSIVE MODE");
+			
+			r_insert.setString(1, nomresto);
+			r_insert.setString(2, villeresto);
+			r_insert.setInt(3, capresto);
+			r_insert.executeUpdate();
+			
+			ResultSet compte = r_select.executeQuery("SELECT COUNT(*) FROM Restaurants_lohubert WHERE v='" + villeresto + "'");
+			compte.next();
+			int resultatcompte = compte.getInt(1);
+			String r;
+			if(resultatcompte > 10) {
+				connexion.rollback();
+				r = "La ville contient trop de restos";
+			}else {
+				connexion.commit();
+				r = null;
+			}
+			return r;
+		}catch(SQLException se){
+			return "ERREUR : "+se+". "+nomresto+" n a pas ete ajoute";
+		}
+	}
 
 /*************************************************************************
 * Nouvelle requete de selection
