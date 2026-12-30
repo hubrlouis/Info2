@@ -70,6 +70,10 @@ r_select =
 connexion.createStatement (ResultSet.TYPE_SCROLL_INSENSITIVE,
 ResultSet.CONCUR_READ_ONLY);
 
+// Noms de tables et de colonnes adaptes au schema reel de la base :
+// tables suffixes _lohubert ; pour Reservations, les colonnes sont
+// (e = employe, d = date, r = restaurant). Pour Tarifs, l'INSERT
+// nomme explicitement ses colonnes (r, cat, p).
 r_insert = connexion.prepareStatement(
 "INSERT INTO Reservations_lohubert (e, d, r) VALUES (?,?,?)");
 r_update = connexion.prepareStatement(
@@ -185,6 +189,8 @@ public String[] requeteResto() throws SQLException {
 */
 public String[][] requeteConso() throws SQLException, ParseException {
     java.sql.Date datesql = dateCourante.toSQLDate();
+		// Filtre ajoute sur l'employe connecte (idEmp) : sans lui, la
+		// requete remontait les consommations de TOUS les employes.
 		ResultSet res = r_select.executeQuery("SELECT Reservations_lohubert.r, Reservations_lohubert.d, p FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r AND Reservations_lohubert.e = '" + idEmp + "'");
 		res.last();
 		String [][] consos = new String[res.getRow()][3];
@@ -217,12 +223,15 @@ public String[][] requeteConso() throws SQLException, ParseException {
 */
 public String[] requeteTotal() throws SQLException {
 		java.sql.Date datesql = dateCourante.toSQLDate();
+		// Meme filtre employe que dans requeteConso().
 		ResultSet res = r_select.executeQuery("SELECT COUNT(*), COUNT(DISTINCT Reservations_lohubert.r), SUM(p) FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r AND Reservations_lohubert.e = '" + idEmp + "'");
 		String [] total = new String[3];
 		res.next();
 		total[0] = res.getString(1);
 		total[1] = res.getString(2);
 		total[2] = res.getString(3);
+		// SUM() renvoie NULL quand il n'y a aucune reservation passee
+		// (contrairement a COUNT()) : on affiche "0" au lieu de null.
 		if (total[2] == null) total[2] = "0";
 		return total;
 	}
@@ -252,6 +261,8 @@ public String[] requeteTotal() throws SQLException {
 public String addResto(String nomresto,String villeresto,int capresto)
 			throws SQLException, ParseException {
 		try{
+			// Statement LOCAL : on n'ecrase pas le champ r_insert, qui est
+			// reserve aux reservations et reutilise par majReserv().
 			PreparedStatement insertResto = connexion.prepareStatement("INSERT INTO Restaurants_lohubert VALUES (?,?,?)");
 			r_select.executeUpdate("LOCK TABLE Restaurants_lohubert IN EXCLUSIVE MODE");
 			
@@ -292,6 +303,10 @@ public String addResto(String nomresto,String villeresto,int capresto)
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public String[][] requeteReserv() throws SQLException {
+		// Principe : pour chacun des 30 prochains jours, on cherche la
+		// reservation de l'emplye (sinon la case reste a "").
+		// On itere sur une COPIE de dateCourante, car passeAuLendemain()
+		// modifie l'objet : dateCourante elle-meme ne doit pas changer.
 		String[][] reserv = new String[30][2];
 		PreparedStatement ps = connexion.prepareStatement(
 			"SELECT r FROM Reservations_lohubert WHERE e = ? AND d = ?");
@@ -324,6 +339,8 @@ public String[][] requeteReserv() throws SQLException {
 * @throws ParseException si erreur de format.
 */
 public void payer() throws SQLException, ParseException {
+		// Supprime les reservations pastes de l'emplye connecte (requete
+		// r_payer preparee dans le constructeur), puis valide la transaction.
 		r_payer.setString(1, idEmp);
 		r_payer.setDate(2, dateCourante.toSQLDate());
 		r_payer.executeUpdate();
@@ -355,34 +372,45 @@ public void payer() throws SQLException, ParseException {
 public String majReserv (String[][] insert, String[][] update, String[] delete)
 throws SQLException, ParseException {
 		try {
+			// 1. Verrouillage de la table pour isoler la transaction.
 			r_select.executeUpdate("LOCK TABLE Reservations_lohubert IN EXCLUSIVE MODE");
 
+			// 2a. Ajouts : chaque ligne = (date, restaurant) ; l'emplye
+			// est toujours l'emplye connecte (idEmp).
 			for (String[] ligne : insert) {
 				r_insert.setString(1, idEmp);
 				r_insert.setDate(2, new MyDate(ligne[0]).toSQLDate());
 				r_insert.setString(3, ligne[1]);
 				r_insert.executeUpdate();
 			}
+			// 2b. Modifications : la date identifie la reservation existante,
+			// la nouvelle valeur est le restaurant (colonne r).
 			for (String[] ligne : update) {
 				r_update.setString(1, ligne[1]);
 				r_update.setString(2, idEmp);
 				r_update.setDate(3, new MyDate(ligne[0]).toSQLDate());
 				r_update.executeUpdate();
 			}
+			// 2c. Suppressions : par date, pour l'emplye connecte.
 			for (String date : delete) {
 				r_delete.setString(1, idEmp);
 				r_delete.setDate(2, new MyDate(date).toSQLDate());
 				r_delete.executeUpdate();
 			}
 
+			// 3. Verification des contraintes d'integrite (capacite du
+			// restaurant, tarif de la categorie de l'emplye). En cas
+			// en cas de probleme, on annule TOUTE la transaction.
 			String erreur = verifContraintes(insert, update);
 			if (erreur != null) {
 				connexion.rollback();
 				return erreur;
 			}
+			// 4. Aucune contrainte violee : on confirme la transaction.
 			connexion.commit();
 			return null;
 		} catch (SQLException | ParseException e) {
+			// Erreur SQL ou date mal formee : rollback systematique.
 			connexion.rollback();
 			return "ERREUR : " + e + ". Transaction annulee.";
 		}
@@ -417,6 +445,8 @@ throws SQLException, ParseException {
 						rc.close();
 						return "ERREUR : le restaurant " + resto + " n'existe pas.";
 					}
+					// La capacite est lue dans la 3e colonne de la table
+					// Restaurants_lohubert (r, v, capacite).
 					int capacite = rc.getInt(3);
 					rc.close();
 					comptagePs.setString(1, resto);
@@ -429,6 +459,8 @@ throws SQLException, ParseException {
 						return "ERREUR : capacite du restaurant " + resto
 							+ " depassee le " + date + ".";
 					}
+					// Contrainte de categorie : il doit exister un tarif pour
+					// ce restaurant ET la categorie de l'emplye connecte.
 					tarifPs.setString(1, resto);
 					tarifPs.setString(2, idEmp);
 					ResultSet tc = tarifPs.executeQuery();
@@ -461,6 +493,7 @@ throws SQLException, ParseException {
 public String addTarif (String cat, String resto, int tarifCR)
 throws SQLException, ParseException {
 		try {
+			// Ordre des parametres de l'INSERT (r, cat, p).
 			r_tarifs.setString(1, resto);
 			r_tarifs.setString(2, cat);
 			r_tarifs.setInt(3, tarifCR);
