@@ -150,12 +150,14 @@ idEmp = emp;
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public boolean verifEmp (String id) throws SQLException {
-    ResultSet res = r_select.executeQuery("SELECT * FROM Employes_lohubert WHERE E = '" + id + "'");
-		boolean resultat = false;
-		if(res.next()) {
-			resultat = true;
+		// Le code employe est lie comme valeur et n'est jamais interprete comme SQL.
+	try (PreparedStatement rechercheEmp = connexion.prepareStatement(
+			"SELECT 1 FROM Employes_lohubert WHERE E = ?")) {
+		rechercheEmp.setString(1, id);
+		try (ResultSet res = rechercheEmp.executeQuery()) {
+			return res.next();
 		}
-		return resultat;
+	}
 }
 
 /**
@@ -261,30 +263,36 @@ public String[] requeteTotal() throws SQLException {
 public String addResto(String nomresto,String villeresto,int capresto)
 			throws SQLException, ParseException {
 		try{
-			// Statement LOCAL : on n'ecrase pas le champ r_insert, qui est
-			// reserve aux reservations et reutilise par majReserv().
-			PreparedStatement insertResto = connexion.prepareStatement("INSERT INTO Restaurants_lohubert VALUES (?,?,?)");
 			r_select.executeUpdate("LOCK TABLE Restaurants_lohubert IN EXCLUSIVE MODE");
-			
-			insertResto.setString(1, nomresto);
-			insertResto.setString(2, villeresto);
-			insertResto.setInt(3, capresto);
-			insertResto.executeUpdate();
-			insertResto.close();
-			
-			ResultSet compte = r_select.executeQuery("SELECT COUNT(*) FROM Restaurants_lohubert WHERE v='" + villeresto + "'");
-			compte.next();
-			int resultatcompte = compte.getInt(1);
-			String r;
+
+			try (PreparedStatement insertResto = connexion.prepareStatement(
+					"INSERT INTO Restaurants_lohubert VALUES (?,?,?)")) {
+				insertResto.setString(1, nomresto);
+				insertResto.setString(2, villeresto);
+				insertResto.setInt(3, capresto);
+				insertResto.executeUpdate();
+			}
+
+			int resultatcompte;
+			try (PreparedStatement compte = connexion.prepareStatement(
+					"SELECT COUNT(*) FROM Restaurants_lohubert WHERE v = ?")) {
+				compte.setString(1, villeresto);
+				try (ResultSet resultat = compte.executeQuery()) {
+					resultat.next();
+					resultatcompte = resultat.getInt(1);
+				}
+			}
+
 			if(resultatcompte > 10) {
 				connexion.rollback();
-				r = "La ville contient trop de restos";
-			}else {
-				connexion.commit();
-				r = null;
+				return "La ville contient trop de restos";
 			}
-			return r;
+
+			connexion.commit();
+			return null;
 		}catch(SQLException se){
+			// Annule la transaction et l'insertion eventuelle avant de retourner l'erreur.
+			connexion.rollback();
 			return "ERREUR : "+se+". "+nomresto+" n a pas ete ajoute";
 		}
 	}
