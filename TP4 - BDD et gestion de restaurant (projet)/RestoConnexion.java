@@ -70,23 +70,20 @@ r_select =
 connexion.createStatement (ResultSet.TYPE_SCROLL_INSENSITIVE,
 ResultSet.CONCUR_READ_ONLY);
 
-//!\\ ATTENTION //!\\
-// Les noms des tables utilisees ci-dessous sont a adapter
-// aux noms de vos propres tables
 r_insert = connexion.prepareStatement(
-"INSERT INTO Reservations VALUES (?,?,?)");
+"INSERT INTO Reservations_lohubert (e, d, r) VALUES (?,?,?)");
 r_update = connexion.prepareStatement(
-"UPDATE Reservations SET R = ? "+
-"WHERE E=? AND D=?");
+"UPDATE Reservations_lohubert SET r = ? "+
+"WHERE e=? AND d=?");
 r_delete = connexion.prepareStatement(
-"DELETE FROM Reservations "+
-"WHERE E=? AND D=?");
+"DELETE FROM Reservations_lohubert "+
+"WHERE e=? AND d=?");
 r_payer = connexion.prepareStatement (
-"DELETE FROM Reservations "+
-"WHERE E=? AND D < ?");
+"DELETE FROM Reservations_lohubert "+
+"WHERE e=? AND d < ?");
 r_tarifs =
 connexion.prepareStatement(
-"INSERT INTO Tarifs VALUES (?,?,?)");
+"INSERT INTO Tarifs_lohubert (r, cat, p) VALUES (?,?,?)");
 }
 
 /**
@@ -154,7 +151,7 @@ public boolean verifEmp (String id) throws SQLException {
 		if(res.next()) {
 			resultat = true;
 		}
-		return resultat;return false;
+		return resultat;
 }
 
 /**
@@ -174,7 +171,6 @@ public String[] requeteResto() throws SQLException {
 			i++;
 		}
 		return restos;
-return null;
 }
 
 /**
@@ -189,7 +185,7 @@ return null;
 */
 public String[][] requeteConso() throws SQLException, ParseException {
     java.sql.Date datesql = dateCourante.toSQLDate();
-		ResultSet res = r_select.executeQuery("SELECT Reservations_lohubert.r, Reservations_lohubert.d, p FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r");
+		ResultSet res = r_select.executeQuery("SELECT Reservations_lohubert.r, Reservations_lohubert.d, p FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r AND Reservations_lohubert.e = '" + idEmp + "'");
 		res.last();
 		String [][] consos = new String[res.getRow()][3];
 		res.beforeFirst();
@@ -200,9 +196,7 @@ public String[][] requeteConso() throws SQLException, ParseException {
 			consos[i][2] = res.getString("p");
 			i++;
 		}
-		// A COMPLETER ... (en adaptant aussi la partie return)
 		return consos;
-return null;
 }
 
 /**
@@ -223,12 +217,13 @@ return null;
 */
 public String[] requeteTotal() throws SQLException {
 		java.sql.Date datesql = dateCourante.toSQLDate();
-		ResultSet res = r_select.executeQuery("SELECT COUNT(*), COUNT(DISTINCT Reservations_lohubert.r), SUM(p) FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r");
+		ResultSet res = r_select.executeQuery("SELECT COUNT(*), COUNT(DISTINCT Reservations_lohubert.r), SUM(p) FROM Reservations_lohubert, Tarifs_lohubert, Employes_lohubert WHERE d < '" + datesql + "' AND Reservations_lohubert.e = Employes_lohubert.e AND Tarifs_lohubert.cat = Employes_lohubert.cat AND Tarifs_lohubert.r = Reservations_lohubert.r AND Reservations_lohubert.e = '" + idEmp + "'");
 		String [] total = new String[3];
 		res.next();
 		total[0] = res.getString(1);
 		total[1] = res.getString(2);
 		total[2] = res.getString(3);
+		if (total[2] == null) total[2] = "0";
 		return total;
 	}
 
@@ -257,13 +252,14 @@ public String[] requeteTotal() throws SQLException {
 public String addResto(String nomresto,String villeresto,int capresto)
 			throws SQLException, ParseException {
 		try{
-			r_insert = connexion.prepareStatement("INSERT INTO Restaurants_lohubert VALUES (?,?,?)");
+			PreparedStatement insertResto = connexion.prepareStatement("INSERT INTO Restaurants_lohubert VALUES (?,?,?)");
 			r_select.executeUpdate("LOCK TABLE Restaurants_lohubert IN EXCLUSIVE MODE");
 			
-			r_insert.setString(1, nomresto);
-			r_insert.setString(2, villeresto);
-			r_insert.setInt(3, capresto);
-			r_insert.executeUpdate();
+			insertResto.setString(1, nomresto);
+			insertResto.setString(2, villeresto);
+			insertResto.setInt(3, capresto);
+			insertResto.executeUpdate();
+			insertResto.close();
 			
 			ResultSet compte = r_select.executeQuery("SELECT COUNT(*) FROM Restaurants_lohubert WHERE v='" + villeresto + "'");
 			compte.next();
@@ -296,8 +292,24 @@ public String addResto(String nomresto,String villeresto,int capresto)
 * @throws SQLException si erreur lors de l'execution de la requete SQL
 */
 public String[][] requeteReserv() throws SQLException {
-// A COMPLETER (en adaptant aussi la partie return)
-return null;
+		String[][] reserv = new String[30][2];
+		PreparedStatement ps = connexion.prepareStatement(
+			"SELECT r FROM Reservations_lohubert WHERE e = ? AND d = ?");
+		MyDate date = new MyDate(dateCourante);
+		for (int i = 0; i < 30; i++) {
+			reserv[i][0] = date.toString();
+			reserv[i][1] = "";
+			ps.setString(1, idEmp);
+			ps.setDate(2, date.toSQLDate());
+			ResultSet res = ps.executeQuery();
+			if (res.next()) {
+				reserv[i][1] = res.getString(1);
+			}
+			res.close();
+			date.passeAuLendemain();
+		}
+		ps.close();
+		return reserv;
 }
 
 /*************************************************************************
@@ -312,9 +324,10 @@ return null;
 * @throws ParseException si erreur de format.
 */
 public void payer() throws SQLException, ParseException {
-// NON IMPLEMENTEE
-System.out.println("Methode non implementee");
-// A COMPLETER SI VOUS LE VOULEZ
+		r_payer.setString(1, idEmp);
+		r_payer.setDate(2, dateCourante.toSQLDate());
+		r_payer.executeUpdate();
+		connexion.commit();
 }
 
 /**
@@ -341,23 +354,100 @@ System.out.println("Methode non implementee");
 */
 public String majReserv (String[][] insert, String[][] update, String[] delete)
 throws SQLException, ParseException {
-// A COMPLETER (en adaptant aussi la partie return)
-// INDICE: ordre des operations :
-// 1. Verrouillage de la table ATTENTION: pour eviter de bloquer votre
-// table en cas d'erreur, mettez, dans un premier temps, la ligne
-// de verrouillage en commentaire et ne la de-commentez que
-// lorsque vous êtes certain.e que tout est ok
-// 2. Mises a jour
-// ajouts
-// modifications
-// suppressions
-// 3. Verification des contraintes d'integrite
-// contraintes de capacite
-// contraintes de categorie
-// => connexion.rollback() ou connexion.commit();
-return null;
-// A COMPLETER SI VOUS LE VOULEZ
-}
+		try {
+			r_select.executeUpdate("LOCK TABLE Reservations_lohubert IN EXCLUSIVE MODE");
+
+			for (String[] ligne : insert) {
+				r_insert.setString(1, idEmp);
+				r_insert.setDate(2, new MyDate(ligne[0]).toSQLDate());
+				r_insert.setString(3, ligne[1]);
+				r_insert.executeUpdate();
+			}
+			for (String[] ligne : update) {
+				r_update.setString(1, ligne[1]);
+				r_update.setString(2, idEmp);
+				r_update.setDate(3, new MyDate(ligne[0]).toSQLDate());
+				r_update.executeUpdate();
+			}
+			for (String date : delete) {
+				r_delete.setString(1, idEmp);
+				r_delete.setDate(2, new MyDate(date).toSQLDate());
+				r_delete.executeUpdate();
+			}
+
+			String erreur = verifContraintes(insert, update);
+			if (erreur != null) {
+				connexion.rollback();
+				return erreur;
+			}
+			connexion.commit();
+			return null;
+		} catch (SQLException | ParseException e) {
+			connexion.rollback();
+			return "ERREUR : " + e + ". Transaction annulee.";
+		}
+	}
+
+	/**
+	* Verification des contraintes d'integrite pour les couples (date, restaurant)
+	* concerns par les ajouts et les modifications.
+	* @param insert tableau des ajouts (date, restaurant)
+	* @param update tableau des modifications (date, nouveau restaurant)
+	* @return un message d'erreur, ou null si les contraintes sont respectees
+	* @throws SQLException si erreur lors de l'execution d'une requete SQL
+	* @throws ParseException si erreur de format d'une date
+	*/
+	private String verifContraintes (String[][] insert, String[][] update)
+	throws SQLException, ParseException {
+		PreparedStatement capacitePs = connexion.prepareStatement(
+			"SELECT * FROM Restaurants_lohubert WHERE r = ?");
+		PreparedStatement comptagePs = connexion.prepareStatement(
+			"SELECT COUNT(*) FROM Reservations_lohubert WHERE r = ? AND d = ?");
+		PreparedStatement tarifPs = connexion.prepareStatement(
+			"SELECT COUNT(*) FROM Tarifs_lohubert t, Employes_lohubert e "
+			+ "WHERE t.r = ? AND t.cat = e.cat AND e.e = ?");
+		try {
+			for (String[][] tableau : new String[][][] {insert, update}) {
+				for (String[] ligne : tableau) {
+					String date = ligne[0];
+					String resto = ligne[1];
+					capacitePs.setString(1, resto);
+					ResultSet rc = capacitePs.executeQuery();
+					if (!rc.next()) {
+						rc.close();
+						return "ERREUR : le restaurant " + resto + " n'existe pas.";
+					}
+					int capacite = rc.getInt(3);
+					rc.close();
+					comptagePs.setString(1, resto);
+					comptagePs.setDate(2, new MyDate(date).toSQLDate());
+					ResultSet cc = comptagePs.executeQuery();
+					cc.next();
+					int nb = cc.getInt(1);
+					cc.close();
+					if (nb > capacite) {
+						return "ERREUR : capacite du restaurant " + resto
+							+ " depassee le " + date + ".";
+					}
+					tarifPs.setString(1, resto);
+					tarifPs.setString(2, idEmp);
+					ResultSet tc = tarifPs.executeQuery();
+					tc.next();
+					int nbTarifs = tc.getInt(1);
+					tc.close();
+					if (nbTarifs == 0) {
+						return "ERREUR : aucun tarif pour votre categorie au restaurant "
+							+ resto + ".";
+					}
+				}
+			}
+			return null;
+		} finally {
+			capacitePs.close();
+			comptagePs.close();
+			tarifPs.close();
+		}
+	}
 
 /**
 * MAJ: ajout d'une categorie a un restaurant avec le tarif
@@ -370,13 +460,18 @@ return null;
 */
 public String addTarif (String cat, String resto, int tarifCR)
 throws SQLException, ParseException {
-//try {
-// A COMPLETER SI VOUS LE VOULEZ
-return null;
-//}catch(SQLException se) {
-// return "ERREUR: "+se+". \nLa categorie "+cat+" n a pas ete ajoutee au restaurant "+resto+".";
-//}
-}
+		try {
+			r_tarifs.setString(1, resto);
+			r_tarifs.setString(2, cat);
+			r_tarifs.setInt(3, tarifCR);
+			r_tarifs.executeUpdate();
+			connexion.commit();
+			return null;
+		} catch (SQLException se) {
+			connexion.rollback();
+			return "ERREUR: " + se + ". \nLa categorie " + cat + " n a pas ete ajoutee au restaurant " + resto + ".";
+		}
+	}
 
 /*************************************************************************
 * MAIN
